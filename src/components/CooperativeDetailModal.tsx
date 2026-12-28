@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   X,
   CheckCircle2,
@@ -9,6 +9,9 @@ import {
   Users,
   FileText,
   RefreshCw,
+  Printer,
+  Download,
+  Loader2,
 } from "lucide-react";
 import type { FindingCategory, NormalizedInspectionRow } from "../types/inspection";
 import { getTypeTheme } from "./ExecutiveCharts";
@@ -18,6 +21,14 @@ import {
   useExternalAuditData,
   type PdfPreviewDoc,
 } from "./ExternalAuditSections";
+import {
+  buildModalPdf,
+  exportModalToPdf,
+  formatThaiPrintTimestamp,
+  isInIframe,
+  triggerModalPrint,
+} from "../utils/printModal";
+import { PdfPrintPreviewOverlay } from "./PdfPrintPreviewOverlay";
 
 interface CooperativeDetailModalProps {
   selectedRow: NormalizedInspectionRow | null;
@@ -40,6 +51,99 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
   onClose,
 }) => {
   const [previewDoc, setPreviewDoc] = useState<PdfPreviewDoc | null>(null);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [printTimestamp, setPrintTimestamp] = useState("");
+  const [printPreview, setPrintPreview] = useState<{
+    url: string;
+    filename: string;
+    title: string;
+  } | null>(null);
+  const modalCardRef = useRef<HTMLDivElement>(null);
+  const printCleanupRef = useRef<(() => void) | null>(null);
+
+  const closePrintPreview = useCallback(() => {
+    setPrintPreview((prev) => {
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      return null;
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      printCleanupRef.current?.();
+      printCleanupRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (printPreview?.url) URL.revokeObjectURL(printPreview.url);
+    };
+  }, [printPreview?.url]);
+
+  const handleExportPdf = useCallback(async () => {
+    if (!selectedRow || !modalCardRef.current || isExportingPdf) return;
+    setPdfError(null);
+    setIsExportingPdf(true);
+    setPrintTimestamp(formatThaiPrintTimestamp());
+    try {
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+      await exportModalToPdf(
+        modalCardRef.current,
+        `รายงานผลการตรวจสหกรณ์_${selectedRow.cooperativeName}`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการสร้างไฟล์ PDF";
+      setPdfError(`ไม่สามารถสร้างไฟล์ PDF ได้: ${msg}`);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  }, [selectedRow, isExportingPdf]);
+
+  const handlePrintReport = useCallback(async () => {
+    if (!selectedRow || isExportingPdf) return;
+    setPdfError(null);
+
+    if (isInIframe() && modalCardRef.current) {
+      setIsExportingPdf(true);
+      setPrintTimestamp(formatThaiPrintTimestamp());
+      try {
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+        const generated = await buildModalPdf(
+          modalCardRef.current,
+          `รายงานผลการตรวจสหกรณ์_${selectedRow.cooperativeName}`
+        );
+        setPrintPreview({
+          url: generated.url,
+          filename: generated.filename,
+          title: selectedRow.cooperativeName,
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "เกิดข้อผิดพลาดในการสร้างตัวอย่างก่อนพิมพ์";
+        setPdfError(`ไม่สามารถสร้างตัวอย่างก่อนพิมพ์ได้: ${msg}`);
+      } finally {
+        setIsExportingPdf(false);
+      }
+      return;
+    }
+
+    printCleanupRef.current?.();
+    printCleanupRef.current = triggerModalPrint(
+      `รายงานผลการตรวจสหกรณ์_${selectedRow.cooperativeName}`,
+      () => {
+        setPrintTimestamp(formatThaiPrintTimestamp());
+        setIsPrinting(true);
+      },
+      () => {
+        setIsPrinting(false);
+        printCleanupRef.current = null;
+      }
+    );
+  }, [selectedRow, isExportingPdf]);
+
   const showExternalAudit =
     selectedRow?.inspectionType === "ตรวจตามคำสั่งนายทะเบียนสหกรณ์" ||
     selectedRow?.inspectionType === "ตรวจสอบโดยทีมระดับจังหวัด";
@@ -53,11 +157,14 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
   useEffect(() => {
     if (!selectedRow) {
       setPreviewDoc(null);
+      closePrintPreview();
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (previewDoc) {
+        if (printPreview) {
+          closePrintPreview();
+        } else if (previewDoc) {
           setPreviewDoc(null);
         } else {
           onClose();
@@ -71,7 +178,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [selectedRow, onClose, previewDoc]);
+  }, [selectedRow, onClose, previewDoc, printPreview, closePrintPreview]);
 
   if (!selectedRow) return null;
 
@@ -86,20 +193,26 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/55 backdrop-blur-[1px] p-4 no-print"
+      className={`modal-print-root fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/55 backdrop-blur-[1px] p-2 sm:p-4 ${
+        isPrinting ? "modal-print-active" : "no-print"
+      }`}
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="coop-detail-title"
     >
       <div
-        className={`w-full ${showExternalAudit ? "max-w-3xl" : "max-w-2xl"} max-h-[90dvh] bg-white border border-[#E2E8F0] border-t-4 ${theme.topBorder} rounded-lg shadow-xl flex flex-col overflow-hidden`}
+        ref={modalCardRef}
+        className={`modal-print-card w-full ${showExternalAudit ? "max-w-3xl" : "max-w-2xl"} max-h-[94dvh] sm:max-h-[90dvh] bg-white border border-[#E2E8F0] border-t-4 ${theme.topBorder} rounded-lg sm:rounded-xl shadow-xl flex flex-col overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div className="px-6 py-5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-start justify-between gap-4">
+        <div
+          data-pdf-block="header"
+          className="px-4 py-3.5 sm:px-6 sm:py-5 bg-[#F8FAFC] border-b border-[#E2E8F0] flex items-start justify-between gap-3 sm:gap-4 shrink-0"
+        >
           <div className="space-y-1 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#64748B]">
               <span>{selectedRow.area}</span>
               <span aria-hidden="true">·</span>
               <span className={`font-semibold ${theme.accentText}`}>
@@ -108,25 +221,65 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
             </div>
             <h2
               id="coop-detail-title"
-              className="text-lg font-bold text-[#0F172A] leading-snug break-words"
+              className="text-base sm:text-lg font-bold text-[#0F172A] leading-snug break-words"
             >
               {selectedRow.cooperativeName}
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="ปิดหน้าต่างรายละเอียด"
-            className="p-1.5 rounded-md text-[#64748B] hover:text-[#0F172A] hover:bg-[#E2E8F0]/70 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0 no-print">
+            <button
+              type="button"
+              onClick={() => void handleExportPdf()}
+              disabled={isExportingPdf}
+              title="ดาวน์โหลดรายงาน PDF"
+              aria-label="ดาวน์โหลดรายงาน PDF"
+              className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[34px] min-w-[34px] text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172554] rounded-md transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              {isExportingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Download className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span className="hidden sm:inline">{isExportingPdf ? "กำลังสร้าง..." : "PDF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintReport}
+              disabled={isExportingPdf}
+              title="สั่งพิมพ์รายงาน"
+              aria-label="สั่งพิมพ์รายงาน"
+              className="hidden sm:inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 min-h-[34px] min-w-[34px] text-xs font-semibold text-[#1E3A8A] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-md transition-colors cursor-pointer whitespace-nowrap disabled:opacity-60"
+            >
+              <Printer className="w-3.5 h-3.5 shrink-0" />
+              <span>พิมพ์</span>
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="ปิดหน้าต่างรายละเอียด"
+              className="p-1.5 min-h-[34px] min-w-[34px] flex items-center justify-center rounded-md text-[#64748B] hover:text-[#0F172A] hover:bg-[#E2E8F0]/70 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Print-only / PDF Official Metadata Banner */}
+        <div
+          data-pdf-block="banner"
+          data-pdf-banner="true"
+          className="hidden print:flex items-center justify-between gap-4 px-4 py-2 bg-[#F8FAFC] border-b border-[#CBD5E1] text-[11px] text-[#334155]"
+        >
+          <span>สำนักงานสหกรณ์จังหวัดแพร่ · โครงการตรวจการสหกรณ์ ประจำปีงบประมาณ 2570</span>
+          <span className="shrink-0 font-mono-num">
+            พิมพ์เมื่อ: {printTimestamp || formatThaiPrintTimestamp()}
+          </span>
         </div>
 
         {/* Multi-type switcher if cooperative appears under multiple inspection types */}
         {relatedRows.length > 1 && (
-          <div className="px-6 py-3 bg-[#F1F5F9] border-b border-[#E2E8F0] flex flex-wrap items-center gap-2">
+          <div className="no-print px-4 sm:px-6 py-2.5 sm:py-3 bg-[#F1F5F9] border-b border-[#E2E8F0] flex flex-wrap items-center gap-2 shrink-0">
             <span className="text-xs text-[#475569] mr-1">
               พบใน {relatedRows.length} ประเภทการตรวจ:
             </span>
@@ -152,9 +305,9 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
         )}
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-6 text-sm text-[#0F172A]">
+        <div className="modal-print-scroll p-4 sm:p-6 overflow-y-auto flex-1 space-y-5 sm:space-y-6 text-sm text-[#0F172A]">
           {/* Section 1: Plan & Inspection Execution */}
-          <section className="space-y-3">
+          <section data-pdf-block="plan" className="modal-print-avoid-break space-y-3">
             <h3 className="text-xs font-bold text-[#475569] flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5 text-[#1E3A8A]" />
               <span>ข้อมูลแผนและการเข้าตรวจ</span>
@@ -214,13 +367,17 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
 
           {/* Section 2: Findings & Observations */}
           <section className="space-y-3">
-            <h3 className="text-xs font-bold text-[#475569] flex items-center gap-1.5">
+            <h3
+              data-pdf-block="heading"
+              data-pdf-keep-next="true"
+              className="text-xs font-bold text-[#475569] flex items-center gap-1.5"
+            >
               <FileText className="w-3.5 h-3.5 text-[#1E3A8A]" />
               <span>ผลการตรวจและรายละเอียดที่เกี่ยวข้อง</span>
             </h3>
 
             <div className="border border-[#E2E8F0] rounded-lg p-4 space-y-3">
-              <div className="flex items-center gap-2 font-semibold">
+              <div data-pdf-block="item" className="flex items-center gap-2 font-semibold">
                 {selectedRow.findingCategory === "normal" && (
                   <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
                 )}
@@ -250,7 +407,11 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
 
               {selectedRow.observations && selectedRow.observations.length > 0 ? (
                 <div className="pt-3 border-t border-[#F1F5F9] space-y-3">
-                  <div className="text-xs font-semibold text-[#334155] mb-2">
+                  <div
+                    data-pdf-block="sub-head"
+                    data-pdf-keep-next="true"
+                    className="text-xs font-semibold text-[#334155] mb-2"
+                  >
                     ประเด็นข้อสังเกต / บันทึกการตรวจ ({selectedRow.observations.length} ประเด็น)
                   </div>
                   <div className="space-y-2.5">
@@ -264,6 +425,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
                       return (
                         <div
                           key={idx}
+                          data-pdf-block="item"
                           className="bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg p-3.5 flex items-start gap-3 shadow-2xs"
                         >
                           <span className="shrink-0 w-6 h-6 rounded-full bg-[#1E3A8A] text-white font-mono-num text-xs font-bold flex items-center justify-center mt-0.5">
@@ -299,7 +461,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
                   )}
                 </div>
               ) : selectedRow.notes ? (
-                <div className="pt-3 border-t border-[#F1F5F9] space-y-3 text-xs text-[#334155] leading-relaxed">
+                <div data-pdf-block="item" className="pt-3 border-t border-[#F1F5F9] space-y-3 text-xs text-[#334155] leading-relaxed">
                   <div>{selectedRow.notes}</div>
                   {selectedRow.attachmentLink && (
                     <div className="pt-1">
@@ -317,7 +479,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div className="pt-3 border-t border-[#F1F5F9] text-xs text-[#64748B] space-y-3">
+                <div data-pdf-block="item" className="pt-3 border-t border-[#F1F5F9] text-xs text-[#64748B] space-y-3">
                   <div>
                     {selectedRow.statusCategory === "completed"
                       ? "ดำเนินการเข้าตรวจเรียบร้อยแล้ว ยังไม่มีบันทึกข้อสังเกตเพิ่มเติม"
@@ -344,7 +506,12 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
 
           {showExternalAudit && (
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
+              <div
+                data-pdf-block="heading"
+                data-pdf-keep-next="true"
+                data-pdf-gap-before="3"
+                className="flex items-center justify-between gap-2"
+              >
                 <h3 className="text-xs font-bold text-[#475569] flex items-center gap-1.5">
                   <FileText className="w-3.5 h-3.5 text-[#1E3A8A]" />
                   <span>ข้อมูลข้อสังเกตผู้สอบบัญชี และคำสั่งแก้ไขข้อบกพร่อง</span>
@@ -353,7 +520,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
                   type="button"
                   onClick={() => void reloadExternalAudit(true)}
                   disabled={isLoadingExternalAudit}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] rounded-sm cursor-pointer disabled:opacity-50"
+                  className="no-print inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1E3A8A] bg-white hover:bg-[#EFF6FF] border border-[#CBD5E1] rounded-sm cursor-pointer disabled:opacity-50"
                 >
                   <RefreshCw
                     className={`w-3 h-3 ${isLoadingExternalAudit ? "animate-spin" : ""}`}
@@ -376,15 +543,15 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
           )}
 
           {/* Section 3: Full Inspection Team Roster */}
-          <section className="space-y-3">
+          <section data-pdf-block="roster" className="modal-print-avoid-break space-y-3">
             <h3 className="text-xs font-bold text-[#475569] flex items-center gap-1.5">
               <Users className="w-3.5 h-3.5 text-[#1E3A8A]" />
               <span>รายชื่อคณะผู้ตรวจการสหกรณ์ ({selectedRow.inspector})</span>
             </h3>
 
             {selectedRow.teamMembers && selectedRow.teamMembers.length > 0 ? (
-              <div className="border border-[#E2E8F0] rounded-lg overflow-hidden">
-                <table className="w-full text-xs border-collapse">
+              <div className="border border-[#E2E8F0] rounded-lg overflow-x-auto">
+                <table className="w-full min-w-[320px] text-xs border-collapse">
                   <thead>
                     <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[#475569] font-semibold">
                       <th className="py-2.5 px-3 text-center w-12">ลำดับ</th>
@@ -418,16 +585,49 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="px-6 py-3.5 bg-[#F8FAFC] border-t border-[#E2E8F0] flex items-center justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#1E3A8A] hover:bg-[#172554] rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
-          >
-            ปิดหน้าต่าง
-          </button>
+        <div className="no-print px-4 py-3 sm:px-6 sm:py-3.5 bg-[#F8FAFC] border-t border-[#E2E8F0] space-y-2 shrink-0">
+          {pdfError && (
+            <div className="px-3 py-2 rounded-md bg-[#FEF2F2] border border-[#FECACA] text-xs text-[#991B1B]">
+              {pdfError}
+            </div>
+          )}
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleExportPdf()}
+                disabled={isExportingPdf}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] text-xs sm:text-sm font-bold text-white bg-[#1E3A8A] hover:bg-[#172554] rounded-lg transition-colors cursor-pointer shadow-xs disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
+              >
+                {isExportingPdf ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#FCD34D] shrink-0" />
+                ) : (
+                  <Download className="w-4 h-4 text-[#FCD34D] shrink-0" />
+                )}
+                <span>{isExportingPdf ? "กำลังสร้างไฟล์ PDF..." : "ออกรายงาน PDF"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintReport}
+                disabled={isExportingPdf}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] text-xs sm:text-sm font-semibold text-[#1E3A8A] bg-[#EFF6FF] hover:bg-[#DBEAFE] border border-[#BFDBFE] rounded-lg transition-colors cursor-pointer disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
+              >
+                <Printer className="w-4 h-4 shrink-0" />
+                <span>สั่งพิมพ์</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full sm:w-auto inline-flex items-center justify-center px-4 py-2.5 sm:py-2 min-h-[42px] sm:min-h-[38px] text-xs sm:text-sm font-semibold text-[#334155] bg-white hover:bg-[#F1F5F9] border border-[#CBD5E1] rounded-lg transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
+            >
+              ปิดหน้าต่าง
+            </button>
+          </div>
         </div>
       </div>
+
+      <PdfPrintPreviewOverlay preview={printPreview} onClose={closePrintPreview} />
 
       <PdfPreviewModal
         previewDoc={previewDoc}

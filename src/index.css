@@ -79,4 +79,47 @@
     break-inside: avoid;
     page-break-inside: avoid;
   }
+
+  body.printing-modal main {
+    display: none !important;
+  }
+
+  body.printing-modal .modal-print-root.modal-print-active {
+    display: block !important;
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    backdrop-filter: none !important;
+    overflow: visible !important;
+  }
+
+  body.printing-modal .modal-print-root.modal-print-active .modal-print-card {
+    max-width: none !important;
+    width: 100% !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    display: block !important;
+  }
+
+  body.printing-modal .modal-print-root.modal-print-active .modal-print-scroll {
+    overflow: visible !important;
+    max-height: none !important;
+    height: auto !important;
+    padding: 10px 0 0 !important;
+  }
+
+  body.printing-modal .modal-print-root.modal-print-active .overflow-hidden {
+    overflow: visible !important;
+  }
+
+  body.printing-modal .modal-print-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
 }
