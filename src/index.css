@@ -114,8 +114,21 @@
     padding: 10px 0 0 !important;
   }
 
-  body.printing-modal .modal-print-root.modal-print-active .overflow-hidden {
+  body.printing-modal .modal-print-root.modal-print-active .overflow-x-auto,
+  body.printing-modal .modal-print-root.modal-print-active .overflow-y-auto {
     overflow: visible !important;
+  }
+
+  body.printing-modal .modal-print-root.modal-print-active [data-pdf-block="card"] {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  body.printing-modal .modal-print-root.modal-print-active [data-pdf-sub-block="sub-head"],
+  body.printing-modal .modal-print-root.modal-print-active [data-pdf-sub-block="coop-head"],
+  body.printing-modal .modal-print-root.modal-print-active [data-pdf-block="heading"] {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 
   body.printing-modal .modal-print-avoid-break {

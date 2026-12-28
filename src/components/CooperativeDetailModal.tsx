@@ -376,8 +376,8 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
               <span>ผลการตรวจและรายละเอียดที่เกี่ยวข้อง</span>
             </h3>
 
-            <div className="border border-[#E2E8F0] rounded-lg p-4 space-y-3">
-              <div data-pdf-block="item" className="flex items-center gap-2 font-semibold">
+            <div data-pdf-block="card" className="border border-[#E2E8F0] rounded-lg p-4 space-y-3 bg-white">
+              <div data-pdf-sub-block="item" className="flex items-center gap-2 font-semibold">
                 {selectedRow.findingCategory === "normal" && (
                   <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
                 )}
@@ -408,7 +408,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
               {selectedRow.observations && selectedRow.observations.length > 0 ? (
                 <div className="pt-3 border-t border-[#F1F5F9] space-y-3">
                   <div
-                    data-pdf-block="sub-head"
+                    data-pdf-sub-block="sub-head"
                     data-pdf-keep-next="true"
                     className="text-xs font-semibold text-[#334155] mb-2"
                   >
@@ -425,7 +425,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
                       return (
                         <div
                           key={idx}
-                          data-pdf-block="item"
+                          data-pdf-sub-block="item"
                           className="bg-[#F8FAFC] border border-[#CBD5E1] rounded-lg p-3.5 flex items-start gap-3 shadow-2xs"
                         >
                           <span className="shrink-0 w-6 h-6 rounded-full bg-[#1E3A8A] text-white font-mono-num text-xs font-bold flex items-center justify-center mt-0.5">
@@ -461,7 +461,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
                   )}
                 </div>
               ) : selectedRow.notes ? (
-                <div data-pdf-block="item" className="pt-3 border-t border-[#F1F5F9] space-y-3 text-xs text-[#334155] leading-relaxed">
+                <div data-pdf-sub-block="item" className="pt-3 border-t border-[#F1F5F9] space-y-3 text-xs text-[#334155] leading-relaxed">
                   <div>{selectedRow.notes}</div>
                   {selectedRow.attachmentLink && (
                     <div className="pt-1">
@@ -479,7 +479,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
                   )}
                 </div>
               ) : (
-                <div data-pdf-block="item" className="pt-3 border-t border-[#F1F5F9] text-xs text-[#64748B] space-y-3">
+                <div data-pdf-sub-block="item" className="pt-3 border-t border-[#F1F5F9] text-xs text-[#64748B] space-y-3">
                   <div>
                     {selectedRow.statusCategory === "completed"
                       ? "ดำเนินการเข้าตรวจเรียบร้อยแล้ว ยังไม่มีบันทึกข้อสังเกตเพิ่มเติม"

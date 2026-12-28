@@ -621,28 +621,27 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                 {teamRows.map((r) => {
                   const theme = getTypeTheme(r.inspectionType);
                   const sheetFinding = getSheetFindingMeta(r);
-                  const hasSheetDetail =
-                    (r.observations && r.observations.length > 0) ||
-                    r.findingCategory === "observation" ||
-                    r.findingCategory === "critical";
-
                   const matched = matchedByRowId.get(r.id);
                   const obsRecords = matched?.observations ?? [];
                   const defRecords = matched?.deficiencies ?? [];
                   const obsHasIssues = hasActiveObservation(obsRecords);
                   const obsSourceOk = externalData?.sources.observationsOk ?? false;
                   const defSourceOk = externalData?.sources.deficienciesOk ?? false;
+                  const hasPlanObservations = Boolean(r.observations && r.observations.length > 0);
+                  const hasPlanNotes = Boolean(r.notes && r.notes.trim() !== "" && r.notes.trim() !== "-");
 
                   return (
                     <div
                       key={r.id}
+                      data-pdf-block="card"
+                      data-pdf-gap-after="4.5"
                       className="border border-[#CBD5E1] rounded-lg overflow-hidden bg-white shadow-2xs"
                     >
                       {/* Cooperative Header */}
                       <div
-                        data-pdf-block="coop-head"
+                        data-pdf-sub-block="coop-head"
                         data-pdf-keep-next="true"
-                        data-pdf-gap-before="5"
+                        data-pdf-gap-before="3"
                         data-pdf-reserve="44"
                         className="px-4 py-3 bg-[#F8FAFC] border-b border-[#E2E8F0] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                       >
@@ -664,6 +663,12 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                             </span>
                             <span>·</span>
                             <span>แผนเดือน: {r.plannedMonth || "-"}</span>
+                            {r.inspectDate && r.inspectDate !== "-" && (
+                              <>
+                                <span>·</span>
+                                <span>วันที่เข้าตรวจ: {r.inspectDate}</span>
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -685,39 +690,101 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                         </span>
                       </div>
 
-                      {/* Body: Sheet Finding + External Observations + External Deficiencies */}
+                      {/* Body: Sheet Finding + Inline Plan Details + External Observations + External Deficiencies */}
                       <div className="p-4 space-y-3">
-                        {/* Sheet Finding Summary Row */}
-                        {sheetFinding && (
-                          <div
-                            data-pdf-block="item"
-                            className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#F1F5F9]"
-                          >
-                            <span
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium ${sheetFinding.className}`}
-                            >
-                              {sheetFinding.icon}
-                              <span>{sheetFinding.label}</span>
-                            </span>
-                            {hasSheetDetail && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  onClose();
-                                  onSelectCooperative(r);
-                                }}
-                                className="no-print text-xs font-semibold text-[#1E3A8A] hover:underline cursor-pointer"
+                        {/* Sheet Finding Summary & Inline Plan Details */}
+                        {(sheetFinding || hasPlanObservations || hasPlanNotes || r.attachmentLink) && (
+                          <div className="rounded-md border border-[#E2E8F0] overflow-hidden bg-[#F8FAFC]/60">
+                            {sheetFinding && (
+                              <div
+                                data-pdf-sub-block="sub-head"
+                                data-pdf-keep-next={hasPlanObservations || hasPlanNotes ? "true" : undefined}
+                                className={`px-3.5 py-2.5 bg-white flex flex-wrap items-center justify-between gap-2 ${
+                                  hasPlanObservations || hasPlanNotes || r.attachmentLink
+                                    ? "border-b border-[#E2E8F0]"
+                                    : ""
+                                }`}
                               >
-                                ดูรายละเอียดผลการตรวจตามแผน →
-                              </button>
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-medium ${sheetFinding.className}`}
+                                >
+                                  {sheetFinding.icon}
+                                  <span>{sheetFinding.label}</span>
+                                </span>
+                                {r.attachmentLink && (
+                                  <a
+                                    href={r.attachmentLink}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="no-print inline-flex items-center gap-1.5 px-3 py-1 text-[11px] font-bold text-white bg-[#1E3A8A] hover:bg-[#172554] rounded-md transition-colors shadow-2xs whitespace-nowrap"
+                                  >
+                                    <FileText className="w-3 h-3 text-[#FCD34D] shrink-0" />
+                                    <span>หนังสือแจ้งสหกรณ์แก้ไขข้อสังเกต ↗</span>
+                                  </a>
+                                )}
+                              </div>
                             )}
+
+                            {hasPlanObservations ? (
+                              <div className="p-3 sm:p-3.5 space-y-2 bg-white">
+                                <div
+                                  data-pdf-sub-block="sub-head"
+                                  data-pdf-keep-next="true"
+                                  className="text-[11px] font-bold text-[#334155]"
+                                >
+                                  รายละเอียดผลการตรวจตามแผน ({r.observations!.length} ประเด็น)
+                                </div>
+                                <div className="space-y-2">
+                                  {r.observations!.map((obs, obsIdx) => {
+                                    const formattedObs = obs
+                                      .replace(/(\s+[123456789]\)\s+|[123456789]\)\s+)/g, "\n• ")
+                                      .replace(/(\s+[123456789]\.\s+)/g, "\n• ");
+                                    const parts = formattedObs.split("\n");
+
+                                    return (
+                                      <div
+                                        key={obsIdx}
+                                        data-pdf-sub-block="item"
+                                        className="modal-print-avoid-break bg-[#F8FAFC] border border-[#CBD5E1] rounded-md p-2.5 sm:p-3 flex items-start gap-2.5"
+                                      >
+                                        <span className="shrink-0 w-5 h-5 rounded-full bg-[#1E3A8A] text-white font-mono-num text-[11px] font-bold flex items-center justify-center mt-0.5">
+                                          {obsIdx + 1}
+                                        </span>
+                                        <div className="text-xs text-[#0F172A] leading-relaxed break-words flex-1 space-y-1">
+                                          {parts.map((part, partIdx) => (
+                                            <div
+                                              key={partIdx}
+                                              className={
+                                                partIdx > 0
+                                                  ? "pl-3.5 text-[#334155] font-normal mt-1"
+                                                  : ""
+                                              }
+                                            >
+                                              {part}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            ) : hasPlanNotes ? (
+                              <div
+                                data-pdf-sub-block="item"
+                                className="p-3 sm:p-3.5 bg-white text-xs text-[#334155] leading-relaxed whitespace-pre-line break-words"
+                              >
+                                <span className="font-semibold text-[#0F172A]">บันทึกผลการตรวจตามแผน: </span>
+                                {r.notes}
+                              </div>
+                            ) : null}
                           </div>
                         )}
 
                         {/* 1) ข้อสังเกตผู้สอบบัญชี (coop-audit data) */}
                         <div className="rounded-md border border-[#E2E8F0] overflow-hidden">
                           <div
-                            data-pdf-block="sub-head"
+                            data-pdf-sub-block="sub-head"
                             data-pdf-keep-next="true"
                             className="px-3.5 py-2 bg-[#FFFBEB] border-b border-[#FDE68A]/70 flex items-center justify-between gap-2"
                           >
@@ -752,13 +819,13 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                                 {externalData?.sources.observationsError ? ` (${externalData.sources.observationsError})` : ""}
                               </div>
                             ) : obsRecords.length === 0 ? (
-                              <div data-pdf-block="item" className="flex items-center gap-1.5 text-[#15803D] font-medium">
+                              <div data-pdf-sub-block="item" className="flex items-center gap-1.5 text-[#15803D] font-medium">
                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                 <span>ไม่มีข้อสังเกต</span>
                               </div>
                             ) : !obsHasIssues ? (
-                              <div data-pdf-block="item" className="space-y-1.5">
-                                <div className="flex items-center gap-1.5 text-[#15803D] font-medium">
+                              <div data-pdf-sub-block="item" className="space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5 text-[#15803D] font-medium">
                                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                   <span>ไม่มีข้อสังเกต</span>
                                   {obsRecords[0]?.status && (
@@ -769,7 +836,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                                 </div>
                                 {obsRecords.map((rec) =>
                                   rec.groupNotification ? (
-                                    <p key={rec.id} className="text-[#475569] leading-relaxed pl-5">
+                                    <p key={rec.id} className="text-[#475569] leading-relaxed pl-5 whitespace-pre-line break-words">
                                       หมายเหตุ: {rec.groupNotification}
                                     </p>
                                   ) : null
@@ -779,7 +846,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                               obsRecords.map((rec) => (
                                 <div key={rec.id} className="space-y-2.5">
                                   {/* Record Meta */}
-                                  <div data-pdf-block="item" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[#334155]">
+                                  <div data-pdf-sub-block="item" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[#334155]">
                                     {rec.status && (
                                       <span className={`px-2 py-0.5 rounded-sm border text-[11px] font-semibold ${getObsStatusBadgeClass(rec.status)}`}>
                                         {rec.status}
@@ -818,7 +885,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                                                 activeIndex: 0,
                                               });
                                             }}
-                                            data-pdf-block="item"
+                                            data-pdf-sub-block="item"
                                             className="modal-print-avoid-break w-full text-left p-2.5 sm:p-3 rounded-md bg-[#FFFBEB]/60 hover:bg-[#FEF3C7]/90 active:bg-[#FEF3C7] border border-[#FDE68A] hover:border-[#F59E0B] space-y-1.5 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
                                           >
                                             <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
@@ -845,7 +912,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                                       return (
                                         <div
                                           key={`${rec.id}-${issue.issueNumber}`}
-                                          data-pdf-block="item"
+                                          data-pdf-sub-block="item"
                                           className="modal-print-avoid-break p-2.5 sm:p-3 rounded-md bg-[#FFFBEB]/60 border border-[#FDE68A] space-y-1.5"
                                         >
                                           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-2">
@@ -867,17 +934,17 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                                   </div>
 
                                   {rec.action && (
-                                    <div data-pdf-block="item" className="text-[#475569]">
+                                    <div data-pdf-sub-block="item" className="text-[#475569] whitespace-pre-line break-words">
                                       <span className="font-semibold text-[#334155]">การดำเนินการ:</span> {rec.action}
                                     </div>
                                   )}
                                   {rec.fixNote && (
-                                    <div data-pdf-block="item" className="text-[#475569]">
+                                    <div data-pdf-sub-block="item" className="text-[#475569] whitespace-pre-line break-words">
                                       <span className="font-semibold text-[#334155]">ผลการแก้ไข:</span> {rec.fixNote}
                                     </div>
                                   )}
                                   {rec.groupNotification && (
-                                    <div data-pdf-block="item" className="text-[#475569]">
+                                    <div data-pdf-sub-block="item" className="text-[#475569] whitespace-pre-line break-words">
                                       <span className="font-semibold text-[#334155]">แจ้งกลุ่มส่งเสริมฯ:</span> {rec.groupNotification}
                                     </div>
                                   )}
@@ -890,7 +957,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                         {/* 2) ข้อบกพร่องสหกรณ์ (audit-coop data) */}
                         <div className="rounded-md border border-[#E2E8F0] overflow-hidden">
                           <div
-                            data-pdf-block="sub-head"
+                            data-pdf-sub-block="sub-head"
                             data-pdf-keep-next="true"
                             data-pdf-gap-before="2.5"
                             className="px-3.5 py-2 bg-[#FEF2F2] border-b border-[#FECACA]/80 flex items-center justify-between gap-2"
@@ -926,7 +993,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                                 {externalData?.sources.deficienciesError ? ` (${externalData.sources.deficienciesError})` : ""}
                               </div>
                             ) : defRecords.length === 0 ? (
-                              <div data-pdf-block="item" className="flex items-center gap-1.5 text-[#15803D] font-medium">
+                              <div data-pdf-sub-block="item" className="flex items-center gap-1.5 text-[#15803D] font-medium">
                                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                                 <span>ไม่มีข้อบกพร่อง</span>
                               </div>
@@ -934,7 +1001,7 @@ export const TeamDetailModal: React.FC<TeamDetailModalProps> = ({
                               defRecords.map((def, idx) => (
                                 <div
                                   key={`${def.no}-${def.orderNo}-${idx}`}
-                                  data-pdf-block="item"
+                                  data-pdf-sub-block="item"
                                   className="modal-print-avoid-break p-3 rounded-md bg-[#FEF2F2]/50 border border-[#FECACA] space-y-2"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">

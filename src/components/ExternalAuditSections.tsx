@@ -181,9 +181,9 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
   return (
     <div className="space-y-3">
       {/* 1) ข้อสังเกตผู้สอบบัญชี */}
-      <div className="rounded-md border border-[#E2E8F0] overflow-hidden">
+      <div data-pdf-block="card" className="rounded-md border border-[#E2E8F0] overflow-hidden">
         <div
-          data-pdf-block="sub-head"
+          data-pdf-sub-block="sub-head"
           data-pdf-keep-next="true"
           className="px-3.5 py-2 bg-[#FFFBEB] border-b border-[#FDE68A]/70 flex items-center justify-between gap-2"
         >
@@ -220,12 +220,12 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
                 : ""}
             </div>
           ) : obsRecords.length === 0 ? (
-            <div data-pdf-block="item" className="flex items-center gap-1.5 text-[#15803D] font-medium">
+            <div data-pdf-sub-block="item" className="flex items-center gap-1.5 text-[#15803D] font-medium">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>ไม่มีข้อสังเกต</span>
             </div>
           ) : !obsHasIssues ? (
-            <div data-pdf-block="item" className="space-y-1.5">
+            <div data-pdf-sub-block="item" className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-1.5 text-[#15803D] font-medium">
                 <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                 <span>ไม่มีข้อสังเกต</span>
@@ -241,7 +241,7 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
               </div>
               {obsRecords.map((rec) =>
                 rec.groupNotification ? (
-                  <p key={rec.id} className="text-[#475569] leading-relaxed pl-5">
+                  <p key={rec.id} className="text-[#475569] leading-relaxed pl-5 whitespace-pre-line break-words">
                     หมายเหตุ: {rec.groupNotification}
                   </p>
                 ) : null
@@ -250,7 +250,7 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
           ) : (
             obsRecords.map((rec) => (
               <div key={rec.id} className="space-y-2.5">
-                <div data-pdf-block="item" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[#334155]">
+                <div data-pdf-sub-block="item" className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[#334155]">
                   {rec.status && (
                     <span
                       className={`px-2 py-0.5 rounded-sm border text-[11px] font-semibold ${getObsStatusBadgeClass(
@@ -300,7 +300,7 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
                               activeIndex: 0,
                             })
                           }
-                          data-pdf-block="item"
+                          data-pdf-sub-block="item"
                           className="w-full text-left p-2.5 sm:p-3 rounded-md bg-[#FFFBEB]/60 hover:bg-[#FEF3C7]/90 active:bg-[#FEF3C7] border border-[#FDE68A] hover:border-[#F59E0B] space-y-1.5 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1E3A8A]"
                         >
                           <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1.5 sm:gap-2">
@@ -327,7 +327,7 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
                     return (
                       <div
                         key={`${rec.id}-${issue.issueNumber}`}
-                        data-pdf-block="item"
+                        data-pdf-sub-block="item"
                         className="p-2.5 sm:p-3 rounded-md bg-[#FFFBEB]/60 border border-[#FDE68A] space-y-1.5"
                       >
                         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-1 sm:gap-2">
@@ -349,19 +349,19 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
                 </div>
 
                 {rec.action && (
-                  <div data-pdf-block="item" className="text-[#475569]">
+                  <div data-pdf-sub-block="item" className="text-[#475569] whitespace-pre-line break-words">
                     <span className="font-semibold text-[#334155]">การดำเนินการ:</span>{" "}
                     {rec.action}
                   </div>
                 )}
                 {rec.fixNote && (
-                  <div data-pdf-block="item" className="text-[#475569]">
+                  <div data-pdf-sub-block="item" className="text-[#475569] whitespace-pre-line break-words">
                     <span className="font-semibold text-[#334155]">ผลการแก้ไข:</span>{" "}
                     {rec.fixNote}
                   </div>
                 )}
                 {rec.groupNotification && (
-                  <div data-pdf-block="item" className="text-[#475569]">
+                  <div data-pdf-sub-block="item" className="text-[#475569] whitespace-pre-line break-words">
                     <span className="font-semibold text-[#334155]">แจ้งกลุ่มส่งเสริมฯ:</span>{" "}
                     {rec.groupNotification}
                   </div>
@@ -373,9 +373,9 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
       </div>
 
       {/* 2) ข้อบกพร่องสหกรณ์ (คำสั่งทางปกครอง) */}
-      <div className="rounded-md border border-[#E2E8F0] overflow-hidden">
+      <div data-pdf-block="card" className="rounded-md border border-[#E2E8F0] overflow-hidden">
         <div
-          data-pdf-block="sub-head"
+          data-pdf-sub-block="sub-head"
           data-pdf-keep-next="true"
           data-pdf-gap-before="3"
           className="px-3.5 py-2 bg-[#FEF2F2] border-b border-[#FECACA]/80 flex items-center justify-between gap-2"
@@ -413,7 +413,7 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
                 : ""}
             </div>
           ) : defRecords.length === 0 ? (
-            <div data-pdf-block="item" className="flex items-center gap-1.5 text-[#15803D] font-medium">
+            <div data-pdf-sub-block="item" className="flex items-center gap-1.5 text-[#15803D] font-medium">
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>ไม่มีข้อบกพร่อง</span>
             </div>
@@ -421,7 +421,7 @@ export const ExternalAuditPanels: React.FC<ExternalAuditPanelsProps> = ({
             defRecords.map((def, idx) => (
               <div
                 key={`${def.no}-${def.orderNo}-${idx}`}
-                data-pdf-block="item"
+                data-pdf-sub-block="item"
                 className="p-3 rounded-md bg-[#FEF2F2]/50 border border-[#FECACA] space-y-2"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">

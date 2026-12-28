@@ -123,14 +123,12 @@ function findSafeSliceY(
   const height = searchBottom - searchTop;
   const imgData = ctx.getImageData(startX, searchTop, sampleWidth, height).data;
 
-  // Walk upwards from targetY and score each row by pixel deviation from its own median/mode background color
   const stepX = Math.max(1, Math.floor(sampleWidth / 160));
   let bestRow = -1;
   let bestScore = Infinity;
 
   for (let row = height - 1; row >= 0; row--) {
     const rowOffset = row * sampleWidth * 4;
-    // Use the leftmost sampled interior pixel (typically card background padding) as baseline
     const baseR = imgData[rowOffset];
     const baseG = imgData[rowOffset + 1];
     const baseB = imgData[rowOffset + 2];
@@ -147,12 +145,10 @@ function findSafeSliceY(
       if (diff > 18) diffCount++;
     }
 
-    // Found a completely clean uniform gap between lines of text!
     if (diffCount === 0 && maxDiff <= 18) {
       return searchTop + row;
     }
 
-    // Track cleanest fallback row
     const score = diffCount * 100 + maxDiff;
     if (score < bestScore) {
       bestScore = score;
@@ -164,8 +160,11 @@ function findSafeSliceY(
 }
 
 /**
- * Generates a crisp multi-page A4 PDF Blob using atomic DOM blocks so Thai text is
- * never sliced across pages and section headers never orphan at the bottom of a page.
+ * Generates a crisp multi-page A4 PDF Blob matching the live popup visually.
+ * - Captures each complete card (`[data-pdf-block="card"]`) intact whenever it fits on 1 A4 page
+ *   so outer borders, yellow/red sub-panel frames, badges, and notes match the popup identically.
+ * - Automatically splits oversized cards (> 1 full A4 page) using atomic `[data-pdf-sub-block]` children
+ *   with orphan protection and color-independent Thai line-gap slicing.
  */
 export async function buildModalPdf(
   sourceCard: HTMLElement,
@@ -214,7 +213,7 @@ export async function buildModalPdf(
     htmlEl.style.justifyContent = "space-between";
   });
 
-  // Expand scroll containers and prevent clipping on rounded cards
+  // Expand scroll containers only (preserve crisp rounded borders on inner cards!)
   clone.querySelectorAll(".modal-print-scroll").forEach((el) => {
     const htmlEl = el as HTMLElement;
     htmlEl.style.overflow = "visible";
@@ -223,12 +222,10 @@ export async function buildModalPdf(
     htmlEl.style.padding = "12px 16px";
   });
 
-  clone
-    .querySelectorAll(".overflow-hidden, .overflow-x-auto, .overflow-y-auto")
-    .forEach((el) => {
-      const htmlEl = el as HTMLElement;
-      htmlEl.style.overflow = "visible";
-    });
+  clone.querySelectorAll(".overflow-x-auto, .overflow-y-auto").forEach((el) => {
+    const htmlEl = el as HTMLElement;
+    htmlEl.style.overflow = "visible";
+  });
 
   // Prevent truncation of Thai titles/subtitles in PDF output
   clone.querySelectorAll(".truncate, .line-clamp-2").forEach((el) => {
@@ -238,11 +235,16 @@ export async function buildModalPdf(
     htmlEl.style.overflow = "visible";
   });
 
+  // Ensure paragraphs wrap cleanly without horizontal clipping
+  clone.querySelectorAll("p").forEach((el) => {
+    const htmlEl = el as HTMLElement;
+    htmlEl.style.overflowWrap = "anywhere";
+  });
+
   sandbox.appendChild(clone);
   document.body.appendChild(sandbox);
 
   try {
-    // Allow layout and web fonts to settle before measuring & capturing
     await new Promise((resolve) =>
       requestAnimationFrame(() => requestAnimationFrame(resolve))
     );
@@ -264,74 +266,17 @@ export async function buildModalPdf(
     const mmPerCssPx = fullContentWidthMm / CAPTURE_WIDTH;
 
     const cloneRect = clone.getBoundingClientRect();
-    const blockNodes = Array.from(
-      clone.querySelectorAll<HTMLElement>("[data-pdf-block]")
-    );
-    const targets: HTMLElement[] = blockNodes.length > 0 ? blockNodes : [clone];
-
     let cursorY = marginTop;
 
-    for (let i = 0; i < targets.length; i++) {
-      const block = targets[i];
-      const rect = block.getBoundingClientRect();
-      if (rect.height < 2 || rect.width < 2) continue;
-
-      const blockType = block.dataset.pdfBlock || "";
-      const gapBeforeMm = Number(block.dataset.pdfGapBefore || "0");
-      const gapAfterMm =
-        block.dataset.pdfGapAfter !== undefined
-          ? Number(block.dataset.pdfGapAfter)
-          : blockType === "header" || blockType === "banner"
-            ? 0
-            : blockType === "sub-head" || blockType === "coop-head"
-              ? 1.5
-              : 2.8;
-
-      if (cursorY > marginTop && gapBeforeMm > 0) {
-        cursorY += gapBeforeMm;
-      }
-
-      // Preserve exact horizontal indentation relative to the cloned modal card
-      const relLeftPx = Math.max(0, rect.left - cloneRect.left);
-      const xMm = marginX + relLeftPx * mmPerCssPx;
-      const wMm = Math.min(
-        fullContentWidthMm - relLeftPx * mmPerCssPx,
-        rect.width * mmPerCssPx
-      );
-
-      const canvas = await html2canvas(block, {
-        scale: 2,
-        backgroundColor: "#ffffff",
-        useCORS: true,
-        logging: false,
-        windowWidth: CAPTURE_WIDTH,
-      });
-
+    const addCanvasWithPagination = (
+      canvas: HTMLCanvasElement,
+      xMm: number,
+      wMm: number,
+      gapAfterMm: number
+    ) => {
       const pxPerMm = canvas.width / wMm;
       const blockHeightMm = canvas.height / pxPerMm;
 
-      // Orphan protection: keep headers attached to their following content block
-      const keepNext =
-        block.dataset.pdfKeepNext === "true" ||
-        blockType === "heading" ||
-        blockType === "coop-head" ||
-        blockType === "sub-head";
-      if (keepNext && cursorY > marginTop) {
-        const reserveMm = Number(
-          block.dataset.pdfReserve ||
-            (blockType === "coop-head"
-              ? "42"
-              : blockType === "heading"
-                ? "34"
-                : "28")
-        );
-        if (cursorY + blockHeightMm + reserveMm > pageHeight - marginBottom) {
-          pdf.addPage();
-          cursorY = marginTop;
-        }
-      }
-
-      // Fits cleanly on a single A4 page — keep completely intact!
       if (blockHeightMm <= maxContentHeightMm) {
         if (
           cursorY > marginTop &&
@@ -343,61 +288,171 @@ export async function buildModalPdf(
         const imgData = canvas.toDataURL("image/jpeg", 0.93);
         pdf.addImage(imgData, "JPEG", xMm, cursorY, wMm, blockHeightMm);
         cursorY += blockHeightMm + gapAfterMm;
-      } else {
-        // Rare single block taller than an entire A4 page — split cleanly on uniform blank rows
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        let sourceY = 0;
-        while (sourceY < canvas.height) {
-          const remainingMm = pageHeight - marginBottom - cursorY;
-          if (remainingMm < 30 && cursorY > marginTop) {
-            pdf.addPage();
-            cursorY = marginTop;
-            continue;
-          }
-          const sliceMaxPx = Math.floor(
-            (pageHeight - marginBottom - cursorY) * pxPerMm
+        return;
+      }
+
+      // Single item taller than a full A4 page — split cleanly on uniform blank gaps
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      let sourceY = 0;
+      while (sourceY < canvas.height) {
+        const remainingMm = pageHeight - marginBottom - cursorY;
+        if (remainingMm < 30 && cursorY > marginTop) {
+          pdf.addPage();
+          cursorY = marginTop;
+          continue;
+        }
+        const sliceMaxPx = Math.floor(
+          (pageHeight - marginBottom - cursorY) * pxPerMm
+        );
+        let nextY = Math.min(canvas.height, sourceY + sliceMaxPx);
+        if (nextY < canvas.height && ctx) {
+          nextY = findSafeSliceY(
+            ctx,
+            canvas.width,
+            nextY,
+            sourceY + Math.floor(sliceMaxPx * 0.5)
           );
-          let nextY = Math.min(canvas.height, sourceY + sliceMaxPx);
-          if (nextY < canvas.height && ctx) {
-            nextY = findSafeSliceY(
-              ctx,
-              canvas.width,
-              nextY,
-              sourceY + Math.floor(sliceMaxPx * 0.5)
-            );
-          }
-          const sliceHeightPx = Math.max(1, nextY - sourceY);
-          const sliceCanvas = document.createElement("canvas");
-          sliceCanvas.width = canvas.width;
-          sliceCanvas.height = sliceHeightPx;
-          const sliceCtx = sliceCanvas.getContext("2d");
-          if (sliceCtx) {
-            sliceCtx.fillStyle = "#ffffff";
-            sliceCtx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
-            sliceCtx.drawImage(
-              canvas,
-              0,
-              sourceY,
-              canvas.width,
-              sliceHeightPx,
-              0,
-              0,
-              canvas.width,
-              sliceHeightPx
-            );
-            const sliceHeightMm = sliceHeightPx / pxPerMm;
-            const imgData = sliceCanvas.toDataURL("image/jpeg", 0.93);
-            pdf.addImage(imgData, "JPEG", xMm, cursorY, wMm, sliceHeightMm);
-            cursorY += sliceHeightMm;
-          }
-          sourceY = nextY;
-          if (sourceY < canvas.height) {
-            pdf.addPage();
-            cursorY = marginTop;
+        }
+        const sliceHeightPx = Math.max(1, nextY - sourceY);
+        const sliceCanvas = document.createElement("canvas");
+        sliceCanvas.width = canvas.width;
+        sliceCanvas.height = sliceHeightPx;
+        const sliceCtx = sliceCanvas.getContext("2d");
+        if (sliceCtx) {
+          sliceCtx.fillStyle = "#ffffff";
+          sliceCtx.fillRect(0, 0, sliceCanvas.width, sliceCanvas.height);
+          sliceCtx.drawImage(
+            canvas,
+            0,
+            sourceY,
+            canvas.width,
+            sliceHeightPx,
+            0,
+            0,
+            canvas.width,
+            sliceHeightPx
+          );
+          const sliceHeightMm = sliceHeightPx / pxPerMm;
+          const imgData = sliceCanvas.toDataURL("image/jpeg", 0.93);
+          pdf.addImage(imgData, "JPEG", xMm, cursorY, wMm, sliceHeightMm);
+          cursorY += sliceHeightMm;
+        }
+        sourceY = nextY;
+        if (sourceY < canvas.height) {
+          pdf.addPage();
+          cursorY = marginTop;
+        }
+      }
+      cursorY += gapAfterMm;
+    };
+
+    const captureElement = async (el: HTMLElement): Promise<HTMLCanvasElement> => {
+      return html2canvas(el, {
+        scale: 2,
+        backgroundColor: "#ffffff",
+        useCORS: true,
+        logging: false,
+        windowWidth: CAPTURE_WIDTH,
+      });
+    };
+
+    const renderBlock = async (el: HTMLElement, isSubBlock = false) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.height < 2 || rect.width < 2) return;
+
+      const blockType = isSubBlock
+        ? el.dataset.pdfSubBlock || "item"
+        : el.dataset.pdfBlock || "";
+
+      const gapBeforeMm = Number(el.dataset.pdfGapBefore || "0");
+      const gapAfterMm =
+        el.dataset.pdfGapAfter !== undefined
+          ? Number(el.dataset.pdfGapAfter)
+          : blockType === "header" || blockType === "banner"
+            ? 0
+            : blockType === "sub-head" || blockType === "coop-head"
+              ? 1.5
+              : blockType === "card"
+                ? 4
+                : 2.8;
+
+      if (cursorY > marginTop && gapBeforeMm > 0) {
+        cursorY += gapBeforeMm;
+      }
+
+      const relLeftPx = Math.max(0, rect.left - cloneRect.left);
+      const xMm = marginX + relLeftPx * mmPerCssPx;
+      const wMm = Math.min(
+        fullContentWidthMm - relLeftPx * mmPerCssPx,
+        rect.width * mmPerCssPx
+      );
+
+      // For oversized cards (> 1 full A4 page), expand into atomic sub-blocks
+      // so Thai text is never sliced while preserving exact indentation & borders
+      if (!isSubBlock && blockType === "card") {
+        const estHeightMm = rect.height * mmPerCssPx;
+        if (estHeightMm > maxContentHeightMm - 4) {
+          const subBlocks = Array.from(
+            el.querySelectorAll<HTMLElement>("[data-pdf-sub-block]")
+          );
+          if (subBlocks.length > 0) {
+            for (const sub of subBlocks) {
+              await renderBlock(sub, true);
+            }
+            return;
           }
         }
-        cursorY += gapAfterMm;
       }
+
+      const canvas = await captureElement(el);
+      const pxPerMm = canvas.width / wMm;
+      const actualHeightMm = canvas.height / pxPerMm;
+
+      // Double-check actual rendered height in case font shaping pushed card past 1 page
+      if (!isSubBlock && blockType === "card" && actualHeightMm > maxContentHeightMm) {
+        const subBlocks = Array.from(
+          el.querySelectorAll<HTMLElement>("[data-pdf-sub-block]")
+        );
+        if (subBlocks.length > 0) {
+          for (const sub of subBlocks) {
+            await renderBlock(sub, true);
+          }
+          return;
+        }
+      }
+
+      // Orphan protection for headings / headers
+      const keepNext =
+        el.dataset.pdfKeepNext === "true" ||
+        blockType === "heading" ||
+        blockType === "coop-head" ||
+        blockType === "sub-head";
+      if (keepNext && cursorY > marginTop) {
+        const reserveMm = Number(
+          el.dataset.pdfReserve ||
+            (blockType === "coop-head"
+              ? "44"
+              : blockType === "heading"
+                ? "34"
+                : "28")
+        );
+        if (cursorY + actualHeightMm + reserveMm > pageHeight - marginBottom) {
+          pdf.addPage();
+          cursorY = marginTop;
+        }
+      }
+
+      addCanvasWithPagination(canvas, xMm, wMm, gapAfterMm);
+    };
+
+    const topLevelBlocks = Array.from(
+      clone.querySelectorAll<HTMLElement>("[data-pdf-block]")
+    );
+    const targets: HTMLElement[] =
+      topLevelBlocks.length > 0 ? topLevelBlocks : [clone];
+
+    for (const block of targets) {
+      await renderBlock(block, false);
     }
 
     // Stamp subtle footer rule and page numbers
