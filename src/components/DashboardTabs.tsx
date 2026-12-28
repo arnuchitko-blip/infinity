@@ -1634,7 +1634,16 @@ export const TeamsTab: React.FC<TeamsTabProps> = ({
                     return (
                       <tr
                         key={group.teamName}
-                        onClick={() => setActiveSelectedTeam(group.teamName)}
+                        onClick={() => {
+                          setActiveSelectedTeam(group.teamName);
+                          if (
+                            group.rows.some(
+                              (r) => r.inspectionType === "ตรวจสอบโดยทีมระดับจังหวัด"
+                            )
+                          ) {
+                            onSelectTeam(group.teamName);
+                          }
+                        }}
                         className={`cursor-pointer transition-colors ${
                           isSelected
                             ? "bg-[#EFF6FF]/70 ring-2 ring-inset ring-[#2563EB]"

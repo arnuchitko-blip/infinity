@@ -40,14 +40,15 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
   onClose,
 }) => {
   const [previewDoc, setPreviewDoc] = useState<PdfPreviewDoc | null>(null);
-  const isRegistrarOrder =
-    selectedRow?.inspectionType === "ตรวจตามคำสั่งนายทะเบียนสหกรณ์";
+  const showExternalAudit =
+    selectedRow?.inspectionType === "ตรวจตามคำสั่งนายทะเบียนสหกรณ์" ||
+    selectedRow?.inspectionType === "ตรวจสอบโดยทีมระดับจังหวัด";
   const {
     data: externalAuditData,
     isLoading: isLoadingExternalAudit,
     error: externalAuditError,
     reload: reloadExternalAudit,
-  } = useExternalAuditData(Boolean(selectedRow && isRegistrarOrder));
+  } = useExternalAuditData(Boolean(selectedRow && showExternalAudit));
 
   useEffect(() => {
     if (!selectedRow) {
@@ -92,7 +93,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
       aria-labelledby="coop-detail-title"
     >
       <div
-        className={`w-full ${isRegistrarOrder ? "max-w-3xl" : "max-w-2xl"} max-h-[90dvh] bg-white border border-[#E2E8F0] border-t-4 ${theme.topBorder} rounded-lg shadow-xl flex flex-col overflow-hidden`}
+        className={`w-full ${showExternalAudit ? "max-w-3xl" : "max-w-2xl"} max-h-[90dvh] bg-white border border-[#E2E8F0] border-t-4 ${theme.topBorder} rounded-lg shadow-xl flex flex-col overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -341,7 +342,7 @@ export const CooperativeDetailModal: React.FC<CooperativeDetailModalProps> = ({
             </div>
           </section>
 
-          {isRegistrarOrder && (
+          {showExternalAudit && (
             <section className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-xs font-bold text-[#475569] flex items-center gap-1.5">
